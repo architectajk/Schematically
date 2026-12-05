@@ -7,3 +7,11 @@ RewriteCond %{REQUEST_FILENAME} !-d
 RewriteCond %{REQUEST_FILENAME} !-l
 RewriteRule . /index.html [L]
 </IfModule>
+
+# Point agents at the site's plain-text map (llms.txt) from the homepage and
+# every page copy, as an RFC 8288 Link header.
+<IfModule mod_headers.c>
+<FilesMatch "^index\.html$">
+Header set Link "</llms.txt>; rel=\"describedby\"; type=\"text/plain\""
+</FilesMatch>
+</IfModule>

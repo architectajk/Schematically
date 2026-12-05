@@ -9,7 +9,8 @@
 // real file when it exists, so bots get the right card. People still get the
 // normal React app (every copy loads the same JavaScript).
 //
-// It also writes build/sitemap.xml so Google can find every page.
+// It also writes build/sitemap.xml so Google can find every page, and
+// build/llms.txt, a plain-text map of the site for AI agents (llmstxt.org).
 //
 // HOW TO EDIT
 // - To change a page's wording: edit its line in PAGES below.
@@ -116,6 +117,7 @@ function setMeta(html, attr, key, value) {
 
 const template = fs.readFileSync(path.join(BUILD_DIR, 'index.html'), 'utf8')
 if (!/<title>[^<]*<\/title>/.test(template)) throw new Error('page-previews: <title> not found in index.html')
+if (!/<link rel="canonical"[^>]*>/.test(template)) throw new Error('page-previews: homepage <link rel="canonical"> not found in index.html')
 
 for (const page of PAGES) {
   if (page.desc.length > 160) console.warn(`page-previews: description over 160 characters for ${page.path}`)
@@ -135,6 +137,8 @@ for (const page of PAGES) {
   html = setMeta(html, 'name', 'twitter:title', title)
   html = setMeta(html, 'name', 'twitter:description', page.desc)
   html = setMeta(html, 'name', 'twitter:image', image)
+  // The template carries the homepage canonical; drop it so each page ends up with exactly one.
+  html = html.replace(/[ \t]*<link rel="canonical"[^>]*>\n?/, '')
   html = html.replace(
     '</head>',
     `  <meta property="og:url" content="${esc(url)}" />\n    <link rel="canonical" href="${esc(url)}" />\n  </head>`
@@ -155,4 +159,32 @@ const sitemap =
   '\n</urlset>\n'
 fs.writeFileSync(path.join(BUILD_DIR, 'sitemap.xml'), sitemap)
 
-console.log(`page-previews: wrote ${PAGES.length} page previews + sitemap.xml`)
+// llms.txt: "# title", "> summary", then sections of markdown links.
+const homeDesc = template.match(/<meta name="description" content="([^"]*)"/)?.[1]
+if (!homeDesc) throw new Error('page-previews: homepage <meta name="description"> not found in index.html')
+
+const sectionOf = (p) =>
+  p.startsWith('/tools') ? 'Tools'
+  : p.startsWith('/resources') ? 'Knowledge Resources'
+  : p.startsWith('/assets') ? 'Material Library'
+  : 'About and Support'
+
+const llms = [
+  '# Schematically',
+  '',
+  `> ${homeDesc}`,
+  '',
+  'Schematically is a free platform for architects and students in India, built by Akshay Kamath. It combines calculators and maps, building-code references and a library of building products.',
+  '',
+]
+for (const section of ['Tools', 'Knowledge Resources', 'Material Library', 'About and Support']) {
+  llms.push(`## ${section}`, '')
+  for (const p of PAGES.filter((p) => sectionOf(p.path) === section)) {
+    llms.push(`- [${p.title}](${SITE}${p.path}/): ${p.desc}`)
+  }
+  llms.push('')
+}
+llms.push('## Optional', '', `- [Sitemap](${SITE}/sitemap.xml)`, '')
+fs.writeFileSync(path.join(BUILD_DIR, 'llms.txt'), llms.join('\n'))
+
+console.log(`page-previews: wrote ${PAGES.length} page previews + sitemap.xml + llms.txt`)
