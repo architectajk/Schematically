@@ -12,6 +12,11 @@
 // It also writes build/sitemap.xml so Google can find every page, and
 // build/llms.txt, a plain-text map of the site for AI agents (llmstxt.org).
 //
+// Every page copy (and the homepage) also gets JSON-LD structured data and a
+// plain-HTML snapshot (heading, summary, links) inside <div id="root">, because
+// AI agents and crawlers that don't run JavaScript otherwise see an empty page.
+// React replaces the snapshot as soon as the app loads.
+//
 // HOW TO EDIT
 // - To change a page's wording: edit its line in PAGES below.
 // - To add a page: copy a line, change path/title/desc.
@@ -99,6 +104,7 @@ const PAGES = [
   // ---- About ----
   { path: '/about', title: 'About Akshay Kamath', desc: 'Akshay Kamath, architect and developer of Schematically: free tools, knowledge and materials for architects in India.' },
   { path: '/about/ProjectAtlas', title: 'Project Atlas: Portfolio Map', desc: 'Interactive portfolio map of real estate projects across Bengaluru, with planning boundaries and zones.' },
+  { path: '/about/PrivacyPolicy', title: 'Privacy Policy & Terms of Use', desc: "Schematically's privacy policy, terms of use and open-source MIT licence: what data is collected, how it is used, and how to get in touch." },
   { path: '/donate', title: 'Support Schematically', desc: "Help keep Schematically's tools, code references and material library free for architects and students." },
 ]
 
@@ -118,6 +124,110 @@ function setMeta(html, attr, key, value) {
 const template = fs.readFileSync(path.join(BUILD_DIR, 'index.html'), 'utf8')
 if (!/<title>[^<]*<\/title>/.test(template)) throw new Error('page-previews: <title> not found in index.html')
 if (!/<link rel="canonical"[^>]*>/.test(template)) throw new Error('page-previews: homepage <link rel="canonical"> not found in index.html')
+if (!template.includes('<div id="root"></div>')) throw new Error('page-previews: <div id="root"></div> not found in index.html')
+
+const homeDesc = template.match(/<meta name="description" content="([^"]*)"/)?.[1]
+if (!homeDesc) throw new Error('page-previews: homepage <meta name="description"> not found in index.html')
+
+const SECTION_ORDER = ['Tools', 'Knowledge Resources', 'Material Library', 'About and Support']
+const sectionOf = (p) =>
+  p.startsWith('/tools') ? 'Tools'
+  : p.startsWith('/resources') ? 'Knowledge Resources'
+  : p.startsWith('/assets') ? 'Material Library'
+  : 'About and Support'
+
+// ---- Structured data + plain-HTML snapshot (for agents that don't run JavaScript) ----
+// "page" is one entry of PAGES, or null for the homepage.
+
+const HOME_TITLE = 'Schematically: tools, knowledge & materials for architects'
+const PROFILES = ['https://www.linkedin.com/in/akshay-j-kamath', 'https://github.com/architectajk']
+const CONTACT_EMAIL = 'architect.ajk@gmail.com' // shown as a mailto: link in the snapshot only, not put in the JSON-LD
+const ID = { org: `${SITE}/#organization`, founder: `${SITE}/#founder`, site: `${SITE}/#website` }
+const HUBS = [['Tools', '/tools'], ['Knowledge Resources', '/resources'], ['Material Library', '/assets'], ['About', '/about'], ['Support', '/donate']]
+
+const urlOf = (p) => (p ? `${SITE}${p}/` : `${SITE}/`)
+
+function breadcrumbFor(page) {
+  const segments = page.path.split('/').filter(Boolean)
+  const crumbs = [{ name: 'Home', url: urlOf() }]
+  segments.forEach((_, i) => {
+    const p = '/' + segments.slice(0, i + 1).join('/')
+    const match = PAGES.find((x) => x.path === p)
+    if (match) crumbs.push({ name: match.title, url: urlOf(p) })
+  })
+  return {
+    '@type': 'BreadcrumbList',
+    '@id': `${urlOf(page.path)}#breadcrumb`,
+    itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: c.url })),
+  }
+}
+
+function jsonLdFor(page) {
+  const url = urlOf(page?.path)
+  const graph = []
+  if (!page) {
+    graph.push(
+      {
+        '@type': 'Organization',
+        '@id': ID.org,
+        name: 'Schematically',
+        url: urlOf(),
+        logo: `${SITE}/images/logo%202.png`,
+        description: homeDesc,
+        founder: { '@id': ID.founder },
+        sameAs: PROFILES,
+        contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', url: urlOf('/about'), availableLanguage: 'English' },
+      },
+      {
+        '@type': 'Person',
+        '@id': ID.founder,
+        name: 'Akshay Kamath',
+        jobTitle: 'Architect',
+        url: urlOf('/about'),
+        sameAs: PROFILES,
+        worksFor: { '@id': ID.org },
+      },
+      { '@type': 'WebSite', '@id': ID.site, url: urlOf(), name: 'Schematically', description: homeDesc, inLanguage: 'en', publisher: { '@id': ID.org } }
+    )
+  }
+  graph.push({
+    '@type': 'WebPage',
+    '@id': `${url}#webpage`,
+    url,
+    name: page ? page.title : HOME_TITLE,
+    description: page ? page.desc : homeDesc,
+    inLanguage: 'en',
+    isPartOf: { '@id': ID.site },
+    ...(page && { breadcrumb: { '@id': `${url}#breadcrumb` } }),
+  })
+  if (page) graph.push(breadcrumbFor(page))
+  const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')
+  return `<script type="application/ld+json">${json}</script>`
+}
+
+const linkList = (pages) =>
+  `<ul>${pages.map((p) => `<li><a class="link-light" href="${p.path}/">${esc(p.title)}</a>: ${esc(p.desc)}</li>`).join('')}</ul>`
+
+function snapshotFor(page) {
+  const body = [`<h1>${esc(page ? page.title : HOME_TITLE)}</h1>`, `<p>${esc(page ? page.desc : homeDesc)}</p>`]
+  if (!page) {
+    for (const section of SECTION_ORDER) body.push(`<h2>${section}</h2>`, linkList(PAGES.filter((p) => sectionOf(p.path) === section)))
+  } else {
+    const children = PAGES.filter((p) => p.path.startsWith(`${page.path}/`))
+    if (children.length) body.push('<h2>In this section</h2>', linkList(children))
+  }
+  body.push(
+    `<nav aria-label="Site sections"><ul>${HUBS.map(([name, p]) => `<li><a class="link-light" href="${p}/">${name}</a></li>`).join('')}</ul></nav>`,
+    `<footer><p><a class="link-light" href="/about/">About</a> | <a class="link-light" href="/about/PrivacyPolicy/">Privacy Policy and Terms of Use</a> | Contact: <a class="link-light" href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></p></footer>`
+  )
+  // Bootstrap (loaded in <head>) supplies container / text-light / link-light.
+  return `<main class="container py-4 text-light">${body.join('')}</main>`
+}
+
+const withAgentContent = (html, page) =>
+  html
+    .replace('</head>', () => `    ${jsonLdFor(page)}\n  </head>`)
+    .replace('<div id="root"></div>', () => `<div id="root">${snapshotFor(page)}</div>`)
 
 for (const page of PAGES) {
   if (page.desc.length > 160) console.warn(`page-previews: description over 160 characters for ${page.path}`)
@@ -143,11 +253,15 @@ for (const page of PAGES) {
     '</head>',
     `  <meta property="og:url" content="${esc(url)}" />\n    <link rel="canonical" href="${esc(url)}" />\n  </head>`
   )
+  html = withAgentContent(html, page)
 
   const outDir = path.join(BUILD_DIR, ...page.path.split('/').filter(Boolean))
   fs.mkdirSync(outDir, { recursive: true })
   fs.writeFileSync(path.join(outDir, 'index.html'), html)
 }
+
+// Homepage: same structured data + snapshot, written over build/index.html.
+fs.writeFileSync(path.join(BUILD_DIR, 'index.html'), withAgentContent(template, null))
 
 // Sitemap: homepage + every page above.
 const today = new Date().toISOString().slice(0, 10)
@@ -160,15 +274,6 @@ const sitemap =
 fs.writeFileSync(path.join(BUILD_DIR, 'sitemap.xml'), sitemap)
 
 // llms.txt: "# title", "> summary", then sections of markdown links.
-const homeDesc = template.match(/<meta name="description" content="([^"]*)"/)?.[1]
-if (!homeDesc) throw new Error('page-previews: homepage <meta name="description"> not found in index.html')
-
-const sectionOf = (p) =>
-  p.startsWith('/tools') ? 'Tools'
-  : p.startsWith('/resources') ? 'Knowledge Resources'
-  : p.startsWith('/assets') ? 'Material Library'
-  : 'About and Support'
-
 const llms = [
   '# Schematically',
   '',
@@ -177,7 +282,7 @@ const llms = [
   'Schematically is a free platform for architects and students in India, built by Akshay Kamath. It combines calculators and maps, building-code references and a library of building products.',
   '',
 ]
-for (const section of ['Tools', 'Knowledge Resources', 'Material Library', 'About and Support']) {
+for (const section of SECTION_ORDER) {
   llms.push(`## ${section}`, '')
   for (const p of PAGES.filter((p) => sectionOf(p.path) === section)) {
     llms.push(`- [${p.title}](${SITE}${p.path}/): ${p.desc}`)
@@ -187,4 +292,4 @@ for (const section of ['Tools', 'Knowledge Resources', 'Material Library', 'Abou
 llms.push('## Optional', '', `- [Sitemap](${SITE}/sitemap.xml)`, '')
 fs.writeFileSync(path.join(BUILD_DIR, 'llms.txt'), llms.join('\n'))
 
-console.log(`page-previews: wrote ${PAGES.length} page previews + sitemap.xml + llms.txt`)
+console.log(`page-previews: wrote ${PAGES.length} page previews + homepage + sitemap.xml + llms.txt`)
