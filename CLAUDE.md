@@ -16,6 +16,7 @@ npm run preview     # preview the production build locally
 
 - There is no test runner and no lint script configured — `@testing-library/*` packages remain in `dependencies` from the CRA era, but Jest/Vitest and `eslintConfig` were dropped in the Vite migration. Don't assume `npm test` works.
 - Build/deploy: push to `main` triggers `.github/workflows/deploy.yaml` (GitHub Actions → `npm run build` → FTP upload of `build/` to Hostinger `/public_html/`).
+- `.htaccess` (repo root) is a reference copy only — it is not in `public/`, so it is never built or uploaded. Any change must be pasted by hand into the live `.htaccess` in Hostinger hPanel (`public_html/`). `scripts/page-previews.mjs` (run after `vite build`) writes the per-page HTML copies, `sitemap.xml`, `llms.txt` and `404.html` into `build/`.
 - Environment variables use Vite conventions: `import.meta.env.VITE_*`, defined in `.env`. Currently used by `src/supabaseClient.js` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`).
 - NBC PDFs are served from a stable `/pdfs/` path on the production server (uploaded to Hostinger separately — there is no `public/pdfs/` folder in this repo, so those viewers only work on the live site).
 

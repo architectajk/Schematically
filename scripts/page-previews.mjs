@@ -263,6 +263,34 @@ for (const page of PAGES) {
 // Homepage: same structured data + snapshot, written over build/index.html.
 fs.writeFileSync(path.join(BUILD_DIR, 'index.html'), withAgentContent(template, null))
 
+// 404.html: what Apache serves (ErrorDocument 404 in .htaccess) for URLs that don't exist.
+// Static on purpose, with no app bundle, so a missing page never shows an empty app shell.
+const bootstrapCss = template.match(/<link href="https:\/\/cdn\.jsdelivr\.net\/npm\/bootstrap[^>]*>/)?.[0]
+if (!bootstrapCss) throw new Error('page-previews: Bootstrap <link> not found in index.html')
+const notFound = `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Page not found | Schematically</title>
+    <link rel="icon" href="/favicon.ico" />
+    ${bootstrapCss}
+  </head>
+  <body class="bg-black text-light">
+    <main class="container py-5">
+      <h1>Page not found</h1>
+      <p>This page doesn't exist on Schematically. It may have moved, or the address may be mistyped.</p>
+      <ul>
+        <li><a class="link-light" href="/">Home</a></li>
+${HUBS.map(([name, p]) => `        <li><a class="link-light" href="${p}/">${name}</a></li>`).join('\n')}
+      </ul>
+    </main>
+  </body>
+</html>
+`
+fs.writeFileSync(path.join(BUILD_DIR, '404.html'), notFound)
+
 // Sitemap: homepage + every page above.
 const today = new Date().toISOString().slice(0, 10)
 const urls = [`${SITE}/`, ...PAGES.map((p) => `${SITE}${p.path}/`)]
@@ -292,4 +320,4 @@ for (const section of SECTION_ORDER) {
 llms.push('## Optional', '', `- [Sitemap](${SITE}/sitemap.xml)`, '')
 fs.writeFileSync(path.join(BUILD_DIR, 'llms.txt'), llms.join('\n'))
 
-console.log(`page-previews: wrote ${PAGES.length} page previews + homepage + sitemap.xml + llms.txt`)
+console.log(`page-previews: wrote ${PAGES.length} page previews + homepage + sitemap.xml + llms.txt + 404.html`)

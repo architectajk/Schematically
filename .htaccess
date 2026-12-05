@@ -1,12 +1,20 @@
+# REFERENCE COPY. This file is NOT part of the deploy: Vite only copies public/ into
+# build/, and the GitHub workflow uploads build/ only. After changing it here, paste the
+# change into the live .htaccess in Hostinger hPanel (File Manager > public_html/).
+#
+# Every real page is a built folder with its own index.html (scripts/page-previews.mjs),
+# which Apache serves directly. Anything else is a genuine 404 (see /404.html).
+
 <IfModule mod_rewrite.c>
 RewriteEngine On
 RewriteBase /
 RewriteRule ^index\.html$ - [L]
-RewriteCond %{REQUEST_FILENAME} !-f
+# In-app NBC links use NBCPartN; the folders are NbcPartN (the server is case-sensitive)
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteCond %{REQUEST_FILENAME} !-l
-RewriteRule . /index.html [L]
+RewriteRule ^resources/NBC/NBCPart(1[0-2]|[0-9])/?$ /resources/NBC/NbcPart$1/ [NC,R=301,L]
 </IfModule>
+
+ErrorDocument 404 /404.html
 
 # Point agents at the site's plain-text map (llms.txt) from the homepage and
 # every page copy, as an RFC 8288 Link header.
